@@ -1,0 +1,1963 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Voyage List — System Design Prototype</title>
+  <style>
+    :root {
+      --bg-page: #f5f6f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f3f5;
+      --bg-group: #e9ecef;
+      --border: #d0d5dd;
+      --border-light: #eaecf0;
+      --text-primary: #101828;
+      --text-secondary: #475467;
+      --text-muted: #667085;
+      --accent: #4f46e5;
+      --accent-hover: #4338ca;
+      --accent-soft: #eef2ff;
+      --status-planned-bg: #eff8ff;
+      --status-planned-fg: #175cd3;
+      --status-loading-bg: #fffaeb;
+      --status-loading-fg: #b54708;
+      --status-transit-bg: #f4f3ff;
+      --status-transit-fg: #5925dc;
+      --status-completed-bg: #ecfdf3;
+      --status-completed-fg: #067647;
+      --radius: 6px;
+      --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+      --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      font-size: 13px;
+      color: var(--text-primary);
+      background: var(--bg-page);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Top app shell */
+    .topbar {
+      height: 48px;
+      background: #1d2939;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      flex-shrink: 0;
+    }
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 14px;
+      letter-spacing: 0.2px;
+    }
+    .topbar-badge {
+      font-size: 11px;
+      font-weight: 500;
+      background: rgba(255, 255, 255, 0.14);
+      padding: 2px 8px;
+      border-radius: 999px;
+      color: #d0d5dd;
+    }
+
+    /* Main workspace layout */
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+
+    .main-section {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 20px 24px;
+      gap: 14px;
+      overflow: hidden;
+    }
+
+    .page-header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+    .page-header p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    /* Controller / toolbar */
+    .controller {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1;
+      min-width: 240px;
+      max-width: 360px;
+    }
+    .search-box input {
+      width: 100%;
+      height: 34px;
+      padding: 0 30px 0 32px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 13px;
+      color: var(--text-primary);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .search-box input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+    }
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+    .search-clear {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 15px;
+      display: none;
+      padding: 0 4px;
+    }
+    .search-clear.visible { display: block; }
+
+    .count-info {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-right: auto;
+      white-space: nowrap;
+    }
+    .count-info strong { color: var(--text-primary); }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      position: relative;
+    }
+
+    .btn {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: var(--radius);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn:hover { background: var(--bg-subtle); }
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-ghost {
+      border-color: transparent;
+      background: transparent;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover { background: var(--bg-subtle); color: var(--text-primary); }
+
+    .btn-badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    /* Grouping & sorting popover */
+    .popover {
+      position: absolute;
+      top: 40px;
+      right: 0;
+      width: 280px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: var(--shadow-md);
+      padding: 14px;
+      z-index: 30;
+      display: none;
+    }
+    .popover.open { display: block; }
+    .popover-section + .popover-section {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-light);
+    }
+    .popover-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+    .segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .segmented button {
+      border: none;
+      background: var(--bg-surface);
+      padding: 7px 8px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+    .segmented button + button { border-left: 1px solid var(--border); }
+    .segmented button.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    /* Active filters bar */
+    .active-filters {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+    .active-filters.visible { display: flex; }
+    .filter-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid #c7d2fe;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 500;
+    }
+    .filter-chip button {
+      border: none;
+      background: none;
+      color: inherit;
+      cursor: pointer;
+      padding: 0;
+      font-size: 14px;
+      line-height: 1;
+    }
+
+    /* Table container */
+    .table-wrapper {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      min-width: 1180px;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 4;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      user-select: none;
+    }
+    thead th.sortable {
+      cursor: pointer;
+    }
+    thead th.sortable:hover {
+      background: #e6e9ee;
+      color: var(--text-primary);
+    }
+    .sort-indicator {
+      margin-left: 4px;
+      font-size: 11px;
+      color: var(--accent);
+    }
+
+    .col-vessel { width: 19%; }
+    .col-lifecycle { width: 41%; }
+    .col-cargo { width: 14%; }
+    .col-status { width: 9%; }
+    .col-comment { width: 13%; }
+    .col-actions { width: 4%; text-align: center; }
+
+    /* Sticky load slot group row */
+    tr.slot-row td {
+      position: sticky;
+      top: 37px;
+      z-index: 3;
+      background: var(--bg-group);
+      border-left: 3px solid #344054;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-primary);
+      cursor: pointer;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
+    }
+    .slot-header-content {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .slot-chevron {
+      display: inline-block;
+      width: 14px;
+      transition: transform 0.15s;
+      color: var(--text-secondary);
+    }
+    .slot-row.collapsed .slot-chevron {
+      transform: rotate(-90deg);
+    }
+    .slot-count {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 1px 8px;
+    }
+    .slot-meta {
+      margin-left: auto;
+      font-weight: 500;
+      color: var(--text-muted);
+      font-size: 11px;
+    }
+
+    /* Data rows */
+    tr.data-row td {
+      padding: 12px;
+      border-bottom: 1px solid var(--border-light);
+      vertical-align: top;
+      background: var(--bg-surface);
+    }
+    tr.data-row:hover td {
+      background: #f9fafb;
+    }
+    tr.data-row { cursor: pointer; }
+
+    .vessel-name {
+      font-weight: 700;
+      font-size: 13px;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .vessel-tbn {
+      color: var(--text-muted);
+      font-style: italic;
+    }
+    .nomination-row {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .remark-tag {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #f2f4f7;
+      color: #344054;
+    }
+
+    /* Complex multi-node lifecycle visualization */
+    .lifecycle-track {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 18px 6px 4px;
+      min-height: 76px;
+    }
+    .lc-rail {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      top: 28px;
+      height: 3px;
+      background: #d0d5dd;
+      border-radius: 2px;
+      z-index: 1;
+    }
+    .lc-rail-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4f46e5, #6366f1);
+      border-radius: 2px;
+    }
+    .lc-vessel-marker {
+      position: absolute;
+      top: 1px;
+      transform: translateX(-50%);
+      z-index: 3;
+      background: #1d2939;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      white-space: nowrap;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(16, 24, 40, 0.25);
+    }
+    .lc-vessel-marker:hover {
+      background: var(--accent);
+    }
+    .lc-knot {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      min-width: 0;
+      flex: 1;
+      cursor: pointer;
+    }
+    .lc-knot-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      border: 2px solid #98a2b3;
+      background: #fff;
+      color: #475467;
+      transition: transform 0.12s, box-shadow 0.12s;
+    }
+    .lc-knot:hover .lc-knot-dot {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16);
+    }
+    .lc-knot.state-done .lc-knot-dot {
+      background: #067647;
+      border-color: #067647;
+      color: #fff;
+    }
+    .lc-knot.state-active .lc-knot-dot {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.2);
+    }
+    .lc-knot.state-delay .lc-knot-dot {
+      background: #dc6803;
+      border-color: #dc6803;
+      color: #fff;
+    }
+    .lc-knot.kind-milestone .lc-knot-dot {
+      border-radius: 4px;
+      width: 18px;
+      height: 18px;
+      font-size: 9px;
+    }
+    .lc-knot-label {
+      margin-top: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-primary);
+      max-width: 92px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .lc-knot-sub {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 1px;
+      white-space: nowrap;
+    }
+    .lc-knot-badge {
+      display: inline-block;
+      margin-top: 2px;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 0 4px;
+      border-radius: 3px;
+      background: #f2f4f7;
+      color: #475467;
+    }
+    .lc-knot.state-delay .lc-knot-badge {
+      background: #fef0c7;
+      color: #b54708;
+    }
+
+    /* Rich floating lifecycle tooltip */
+    .lc-tooltip {
+      position: fixed;
+      z-index: 100;
+      width: 390px;
+      max-width: calc(100vw - 24px);
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 16px 40px rgba(16, 24, 40, 0.22);
+      padding: 0;
+      pointer-events: none;
+      display: none;
+      overflow: hidden;
+    }
+    .lc-tooltip.visible { display: block; }
+    .lc-tt-header {
+      background: #1d2939;
+      color: #fff;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .lc-tt-title {
+      font-weight: 700;
+      font-size: 13px;
+    }
+    .lc-tt-subtitle {
+      font-size: 11px;
+      color: #d0d5dd;
+      margin-top: 2px;
+    }
+    .lc-tt-type-pill {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      white-space: nowrap;
+    }
+    .lc-tt-body {
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .lc-tt-meta {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px 12px;
+      font-size: 11px;
+      background: #f9fafb;
+      border: 1px solid var(--border-light);
+      border-radius: 6px;
+      padding: 8px 10px;
+    }
+    .lc-tt-meta-item span {
+      display: block;
+      color: var(--text-muted);
+      font-size: 10px;
+    }
+    .lc-tt-meta-item strong {
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+    .lc-tt-events {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 0;
+      font-size: 11px;
+    }
+    .lc-tt-events th {
+      position: static;
+      background: #f2f4f7;
+      color: var(--text-secondary);
+      font-weight: 700;
+      font-size: 10px;
+      text-transform: uppercase;
+      padding: 5px 7px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+    }
+    .lc-tt-events td {
+      padding: 5px 7px;
+      border-bottom: 1px solid var(--border-light);
+      color: var(--text-primary);
+      vertical-align: middle;
+    }
+    .lc-tt-events tr:last-child td { border-bottom: none; }
+    .tag-act {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #ecfdf3;
+      color: #067647;
+    }
+    .tag-est {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #eff8ff;
+      color: #175cd3;
+    }
+    .tag-warn {
+      display: inline-block;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #fef0c7;
+      color: #b54708;
+    }
+    .lc-tt-footer {
+      font-size: 11px;
+      color: var(--text-secondary);
+      border-top: 1px solid var(--border-light);
+      padding-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .cargo-item {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .cargo-item + .cargo-item { margin-top: 4px; }
+    .cargo-qty { font-weight: 600; white-space: nowrap; }
+
+    .status-pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .status-Planned { background: var(--status-planned-bg); color: var(--status-planned-fg); }
+    .status-Loading { background: var(--status-loading-bg); color: var(--status-loading-fg); }
+    .status-InTransit { background: var(--status-transit-bg); color: var(--status-transit-fg); }
+    .status-Completed { background: var(--status-completed-bg); color: var(--status-completed-fg); }
+
+    .comment-text {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .empty-cell {
+      padding: 40px 16px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .table-footer {
+      padding: 10px 14px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--text-muted);
+      background: var(--bg-subtle);
+      border-top: 1px solid var(--border-light);
+    }
+
+    /* Right sidebar rail (like v2 Sidebar.Wrapper) */
+    .right-rail {
+      width: 52px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding-top: 16px;
+      gap: 10px;
+      flex-shrink: 0;
+      z-index: 15;
+    }
+    .rail-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: var(--radius);
+      border: 1px solid transparent;
+      background: transparent;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-secondary);
+      position: relative;
+      font-size: 10px;
+      gap: 2px;
+    }
+    .rail-btn:hover, .rail-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: #c7d2fe;
+    }
+    .rail-dot {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: none;
+    }
+    .rail-dot.visible { display: block; }
+
+    /* Filter Drawer & Details Drawer */
+    .drawer {
+      position: absolute;
+      top: 0;
+      right: 52px;
+      bottom: 0;
+      width: 340px;
+      background: var(--bg-surface);
+      border-left: 1px solid var(--border);
+      box-shadow: -6px 0 24px rgba(16, 24, 40, 0.1);
+      display: none;
+      flex-direction: column;
+      z-index: 20;
+    }
+    .drawer.open { display: flex; }
+    .drawer-header {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border-light);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .drawer-header h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .drawer-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .drawer-footer {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border-light);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+    .field input, .field select {
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 13px;
+      background: #fff;
+      color: var(--text-primary);
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .detail-kv {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 8px 10px;
+      font-size: 12px;
+    }
+    .detail-kv dt { color: var(--text-muted); font-weight: 600; }
+    .detail-kv dd { margin: 0; color: var(--text-primary); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span>⚓ Maritime Logistics</span>
+      <span class="topbar-badge">Voyage Management • Prototype</span>
+    </div>
+    <div style="font-size:12px; color:#98a2b3;">System Design Interview Mockup</div>
+  </header>
+
+  <div class="workspace">
+    <main class="main-section">
+      <div class="page-header">
+        <h1>Voyage List</h1>
+        <p>Choose the time slots to narrow down the list of voyages.</p>
+      </div>
+
+      <!-- Controller Bar -->
+      <div class="controller">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Search vessel, nomination, port, cargo..."
+            autocomplete="off"
+          />
+          <button id="clearSearchBtn" class="search-clear" title="Clear search">&times;</button>
+        </div>
+
+        <div id="countInfo" class="count-info"></div>
+
+        <div class="toolbar-actions">
+          <button id="groupingBtn" class="btn" type="button" title="Grouping and sorting">
+            <span>☰</span>
+            <span id="groupingBtnLabel">10-Day Slot • Asc</span>
+          </button>
+
+          <button id="openFiltersBtn" class="btn" type="button">
+            <span>⚙ Filters</span>
+            <span id="filterCountBadge" class="btn-badge" style="display:none;">0</span>
+          </button>
+
+          <button id="addVoyageBtn" class="btn btn-primary" type="button">+ Add new voyage</button>
+
+          <!-- Grouping & Sorting Popover -->
+          <div id="groupingPopover" class="popover" role="dialog" aria-label="Grouping and sorting">
+            <div class="popover-section">
+              <span class="popover-label">Group by Load Slot</span>
+              <div class="segmented" id="groupingTypeControl">
+                <button type="button" data-value="THREE_DIVISION" class="active">Ten Days Slot</button>
+                <button type="button" data-value="TWO_DIVISION">Fifteen Days Slot</button>
+              </div>
+            </div>
+            <div class="popover-section">
+              <span class="popover-label">Sort Load Slots</span>
+              <div class="segmented" id="slotSortControl">
+                <button type="button" data-value="asc" class="active">↑ Ascending</button>
+                <button type="button" data-value="desc">↓ Descending</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Filter Chips -->
+      <div id="activeFiltersBar" class="active-filters"></div>
+
+      <!-- Grouped Table -->
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th class="col-vessel sortable" data-sort="vesselName">
+                Vessel &amp; TBN <span class="sort-indicator" data-indicator="vesselName"></span>
+              </th>
+              <th class="col-lifecycle sortable" data-sort="loadDate">
+                Lifecycle (Origin → Destination) <span class="sort-indicator" data-indicator="loadDate"></span>
+              </th>
+              <th class="col-cargo sortable" data-sort="totalQty">
+                Commodities &amp; Qty <span class="sort-indicator" data-indicator="totalQty"></span>
+              </th>
+              <th class="col-status sortable" data-sort="status">
+                Status <span class="sort-indicator" data-indicator="status"></span>
+              </th>
+              <th class="col-comment">Operational Comment</th>
+              <th class="col-actions"></th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+        <div id="tableFooter" class="table-footer">
+          End of loaded voyages (simulated page 1 of 1 — in production: infinite scroll / pagination)
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Sidebar Rail -->
+    <aside class="right-rail">
+      <button id="railFilterBtn" class="rail-btn" title="Filters">
+        <span>⚙</span>
+        <span>Filter</span>
+        <span id="railFilterDot" class="rail-dot"></span>
+      </button>
+    </aside>
+
+    <!-- Filters Drawer -->
+    <section id="filtersDrawer" class="drawer" aria-label="Filters">
+      <div class="drawer-header">
+        <h2>Filters</h2>
+        <button id="closeFiltersBtn" class="btn btn-ghost" type="button">✕</button>
+      </div>
+      <div class="drawer-body">
+        <div class="field">
+          <label>Load Slot Range</label>
+          <div class="field-row">
+            <input id="filterDateFrom" type="date" aria-label="From date" />
+            <input id="filterDateTo" type="date" aria-label="To date" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="filterNomination">Nomination Number</label>
+          <input id="filterNomination" type="text" placeholder="e.g. NOM-2026-104" />
+        </div>
+
+        <div class="field">
+          <label for="filterCommodity">Commodity</label>
+          <select id="filterCommodity">
+            <option value="">All commodities</option>
+            <option value="Soybeans">Soybeans</option>
+            <option value="Corn">Corn</option>
+            <option value="Wheat">Wheat</option>
+            <option value="Soybean Meal">Soybean Meal</option>
+            <option value="Rapeseed">Rapeseed</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="filterStatus">Status</label>
+          <select id="filterStatus">
+            <option value="">All statuses</option>
+            <option value="Planned">Planned</option>
+            <option value="Loading">Loading</option>
+            <option value="In Transit">In Transit</option>
+            <option value="Completed">Completed</option>
+          </select>
+        </div>
+      </div>
+      <div class="drawer-footer">
+        <button id="clearFiltersBtn" class="btn btn-ghost" type="button">Clear all</button>
+        <div style="display:flex; gap:8px;">
+          <button id="resetFiltersBtn" class="btn" type="button">Reset</button>
+          <button id="applyFiltersBtn" class="btn btn-primary" type="button">Apply</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Voyage Details Drawer -->
+    <section id="detailsDrawer" class="drawer" aria-label="Voyage Details">
+      <div class="drawer-header">
+        <h2 id="detailsTitle">Voyage Details</h2>
+        <button id="closeDetailsBtn" class="btn btn-ghost" type="button">✕</button>
+      </div>
+      <div id="detailsBody" class="drawer-body"></div>
+      <div class="drawer-footer">
+        <span style="font-size:11px; color:var(--text-muted);">Read-only preview</span>
+        <button id="closeDetailsFooterBtn" class="btn" type="button">Close</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Floating rich lifecycle tooltip -->
+  <div id="lcTooltip" class="lc-tooltip" role="tooltip"></div>
+
+  <script>
+    // ---------- DUMMY DATA GENERATOR (42 VOYAGES WITH COMPLEX LIFECYCLES) ----------
+    const VESSEL_POOL = [
+      'MV Nordic Horizon', 'MV Coral Star', 'MV Baltic Breeze', 'MV Pacific Crest',
+      'MV Atlantic Vega', 'MV Emerald Wave', 'MV Silver Albatross', 'MV Aurora Trader',
+      'MV Meridian Sun', 'MV Orion Spirit', 'MV Caspian Pioneer', 'MV Aegean Dawn',
+      'MV Helios Carrier', 'MV Polar Venture', 'MV Sapphire Tide', 'MV Golden Compass',
+      'MV Tasman Voyager', 'MV Mistral Bulk', 'MV Zenith Mariner', 'MV Vega Harmony',
+      'MV Solis Express', 'MV Boreal Navigator', 'MV Cobalt Falcon', 'MV Terra Nova',
+      'MV Adriatic Pearl', 'MV Kestrel Pride', 'MV Solstice Star', 'MV Levant Guardian',
+      'MV Atlas Frontier', 'MV Magellan Bay', 'MV Halcyon Ridge', 'MV Triton Legacy',
+    ];
+
+    const ORIGINS = [
+      { port: 'Santos, BR', terminal: 'TIPLAM Berth 2', agent: 'Oceanic Brasil Agencies' },
+      { port: 'Paranagua, BR', terminal: 'Corredor Exportacao B4', agent: 'SouthPort Maritime' },
+      { port: 'Rosario, AR', terminal: 'San Lorenzo North', agent: 'Plate River Shipping' },
+      { port: 'New Orleans, US', terminal: 'Destrehan Grain Elev.', agent: 'Delta Port Services' },
+      { port: 'Vancouver, CA', terminal: 'Cascadia Terminal 1', agent: 'Pacific Rim Agents' },
+      { port: 'Constanta, RO', terminal: 'Pier 33 Bulk Silo', agent: 'BlackSea Chartering' },
+      { port: 'Gdansk, PL', terminal: 'Deepwater Agro Quay', agent: 'Baltic Marine Ops' },
+      { port: 'Bahia Blanca, AR', terminal: 'Ingeniero White B9', agent: 'Austral Shipping' },
+    ];
+
+    const TRANSITS = [
+      { label: 'Panama Canal', code: 'CANAL', detail: 'Neopanamax lock booking confirmed' },
+      { label: 'Suez Canal', code: 'CANAL', detail: 'Northbound convoy slot #2' },
+      { label: 'Gibraltar', code: 'BUNK', detail: 'VLSFO 650 MT bunkering stop' },
+      { label: 'Bahia Blanca', code: 'TOP-OFF', detail: 'Draft completion 14,500 MT' },
+      { label: 'Singapore', code: 'CREW', detail: 'Crew change & bunker stem' },
+      { label: 'IMOS Sync', code: 'IMOS', detail: 'Voyage charter synced • Rev 4' },
+    ];
+
+    const DESTINATIONS = [
+      { port: 'Rotterdam, NL', terminal: 'Europoort Silo 5', agent: 'NorthSea Agency BV' },
+      { port: 'Hamburg, DE', terminal: 'Hansaport Bulk 1', agent: 'Elbe Maritime GmbH' },
+      { port: 'Qingdao, CN', terminal: 'Dongjiakou Grain B2', agent: 'EastChina Port Ops' },
+      { port: 'Yokohama, JP', terminal: 'Daikoku Pier T4', agent: 'Nippon Bulk Services' },
+      { port: 'Alexandria, EG', terminal: 'Dekheila Grain Quay', agent: 'MedGate Agencies' },
+      { port: 'Valencia, ES', terminal: 'Muelle Sur Bulk', agent: 'Iberia Ship Agents' },
+      { port: 'Casablanca, MA', terminal: 'Silo Portuaire B3', agent: 'Maghreb Marine' },
+      { port: 'Singapore, SG', terminal: 'Jurong Bulk Terminal', agent: 'Straits Shipping' },
+      { port: 'Bilbao, ES', terminal: 'Zierbena Quay 2', agent: 'Cantabria Maritime' },
+    ];
+
+    const COMMODITIES = ['Soybeans', 'Corn', 'Wheat', 'Soybean Meal', 'Rapeseed'];
+    const REMARKS = ['Direct Charter', 'FOB', 'CIF', 'Time Charter', 'Voyage Charter', 'Vessel Pending'];
+    const COMMENTS = [
+      'ETA updated due to Atlantic swell; pilot booked for 06:00 UTC.',
+      'Rain delay at berth 3, expected completion tomorrow evening.',
+      'Awaiting final vessel nomination from chartering desk.',
+      'Top-off completed without demurrage; draft survey approved.',
+      'Phytosanitary certificates verified by local agent.',
+      'Discharge completed; laytime statement sent to counterparty.',
+      'Berth lineup confirmed; NOR expected at 04:00 local time.',
+      'Bunker stem confirmed at anchorage; weather window green.',
+      'Waiting for surveyor assignment and hold cleanliness check.',
+      'Pre-arrival screening passed; tugboats reserved.',
+      'Congestion warning at discharge port (+36h waiting time).',
+      'Split cargo stowage plan approved by master and shipper.',
+    ];
+
+    function addDays(isoDate, delta) {
+      if (!isoDate) return null;
+      const d = new Date(isoDate + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + delta);
+      return d.toISOString().slice(0, 10);
+    }
+
+    function shortDate(iso) {
+      if (!iso) return 'TBD';
+      const [, m, d] = iso.split('-');
+      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      return `${d} ${months[Number(m) - 1]}`;
+    }
+
+    function buildLifecycle(v, idx) {
+      const hasSecondOrigin = idx % 3 === 0;
+      const hasTransit = idx % 2 === 0;
+      const hasSecondDest = idx % 4 === 1;
+      const hasDelay = idx % 5 === 2;
+
+      const orig1 = ORIGINS[idx % ORIGINS.length];
+      const orig2 = ORIGINS[(idx + 3) % ORIGINS.length];
+      const transit = TRANSITS[idx % TRANSITS.length];
+      const dest1 = DESTINATIONS[idx % DESTINATIONS.length];
+      const dest2 = DESTINATIONS[(idx + 4) % DESTINATIONS.length];
+
+      const load = v.loadDate;
+      const nodes = [];
+
+      // 1. Start / Laycan knot
+      const laycanStart = addDays(load, -2);
+      const laycanEnd = addDays(load, 3);
+      nodes.push({
+        nodeType: 'start',
+        short: 'S',
+        label: 'Laycan',
+        sub: load ? shortDate(laycanStart) : 'TBD',
+        badge: v.remarks,
+        state: v.progress > 0 ? 'done' : 'pending',
+        tooltip: {
+          title: `Laycan Window — ${v.nominationNumber}`,
+          subtitle: `${v.vesselName} • Charter: ${v.remarks}`,
+          pill: 'START / LAYCAN',
+          meta: [
+            ['Laycan Open', laycanStart || 'TBD'],
+            ['Laycan Cancel', laycanEnd || 'TBD'],
+            ['Nomination #', v.nominationNumber],
+            ['Charter Desk', idx % 2 === 0 ? 'Geneva Desk' : 'Rotterdam Desk'],
+          ],
+          events: [
+            ['Fixture Confirmed', addDays(load, -12) || 'TBD', 'ACT', 'Charter party signed'],
+            ['Vessel Nominated', addDays(load, -7) || 'TBD', v.vesselName === 'TBN' ? 'WARN' : 'ACT', v.vesselName],
+            ['Laycan Commences', laycanStart || 'TBD', v.progress > 0 ? 'ACT' : 'EST', '00:01 LT'],
+          ],
+          footerLeft: `Demurrage rate: $${(18000 + (idx % 7) * 1500).toLocaleString('en-US')}/day`,
+          footerRight: `Despatch: 50%`,
+        },
+      });
+
+      // 2. Origin port 1
+      const o1State = v.progress >= 35 ? 'done' : v.progress >= 15 ? (hasDelay ? 'delay' : 'active') : 'pending';
+      nodes.push({
+        nodeType: 'origin',
+        short: 'L1',
+        label: orig1.port.split(',')[0],
+        sub: shortDate(load),
+        badge: hasDelay && o1State === 'delay' ? '+18h Rain' : 'Load',
+        state: o1State,
+        tooltip: {
+          title: `Load Port 1: ${orig1.port}`,
+          subtitle: `${orig1.terminal} • Agent: ${orig1.agent}`,
+          pill: 'ORIGIN PORT',
+          meta: [
+            ['Berth / Terminal', orig1.terminal],
+            ['Load Rate', `${(8000 + (idx % 5) * 1500).toLocaleString('en-US')} MT/day`],
+            ['Cargo to Load', `${(v.cargoes[0].qty).toLocaleString('en-US')} MT ${v.cargoes[0].name}`],
+            ['Weather Risk', hasDelay ? 'Rain interruption (+18h)' : 'Clear window'],
+          ],
+          events: [
+            ['ETA Anchorage', addDays(load, -1) || 'TBD', o1State === 'pending' ? 'EST' : 'ACT', '05:30 LT'],
+            ['NOR Tendered', load || 'TBD', o1State === 'pending' ? 'EST' : 'ACT', '07:00 LT'],
+            ['ETB / All Fast', load || 'TBD', o1State === 'done' ? 'ACT' : (hasDelay ? 'WARN' : 'EST'), '13:45 LT'],
+            ['Commenced Loading', addDays(load, 1) || 'TBD', o1State === 'done' ? 'ACT' : 'EST', 'Holds 1–5'],
+            ['ETS / Sailed', addDays(load, 4) || 'TBD', o1State === 'done' ? 'ACT' : 'EST', 'Draft 13.8m'],
+          ],
+          footerLeft: `Laytime used: ${o1State === 'done' ? '3d 14h / 4d 00h' : 'Pending'}`,
+          footerRight: hasDelay ? 'Status: Weather Delay' : 'Status: On Schedule',
+        },
+      });
+
+      // 3. Optional Origin port 2 (top-off / multi-port load)
+      if (hasSecondOrigin) {
+        const o2Date = addDays(load, 5);
+        const o2State = v.progress >= 50 ? 'done' : v.progress >= 35 ? 'active' : 'pending';
+        nodes.push({
+          nodeType: 'origin',
+          short: 'L2',
+          label: orig2.port.split(',')[0],
+          sub: shortDate(o2Date),
+          badge: 'Top-off',
+          state: o2State,
+          tooltip: {
+            title: `Load Port 2 (Top-Off): ${orig2.port}`,
+            subtitle: `${orig2.terminal} • Agent: ${orig2.agent}`,
+            pill: 'ORIGIN PORT 2',
+            meta: [
+              ['Operation', 'Top-off completion'],
+              ['Berth', orig2.terminal],
+              ['Volume', `${(v.cargoes[1] ? v.cargoes[1].qty : 12000).toLocaleString('en-US')} MT`],
+              ['Draft Restriction', 'Max 14.2m FW'],
+            ],
+            events: [
+              ['ETA Pilot Station', o2Date || 'TBD', o2State === 'pending' ? 'EST' : 'ACT', '04:00 LT'],
+              ['Berthed', addDays(o2Date, 1) || 'TBD', o2State === 'done' ? 'ACT' : 'EST', '09:15 LT'],
+              ['Completed Loading', addDays(o2Date, 2) || 'TBD', o2State === 'done' ? 'ACT' : 'EST', 'Final draft survey'],
+              ['Sailed', addDays(o2Date, 3) || 'TBD', o2State === 'done' ? 'ACT' : 'EST', 'B/L issued'],
+            ],
+            footerLeft: 'Docs: B/L + Phyto + COO',
+            footerRight: o2State === 'done' ? 'Completed' : 'Planned',
+          },
+        });
+      }
+
+      // 4. Optional Transit / Canal / IMOS milestone
+      if (hasTransit) {
+        const tDate = addDays(load, 12);
+        const tState = v.progress >= 70 ? 'done' : v.progress >= 50 ? 'active' : 'pending';
+        nodes.push({
+          nodeType: 'milestone',
+          short: '◆',
+          label: transit.label,
+          sub: shortDate(tDate),
+          badge: transit.code,
+          state: tState,
+          tooltip: {
+            title: `Transit Milestone: ${transit.label}`,
+            subtitle: transit.detail,
+            pill: transit.code,
+            meta: [
+              ['Waypoint', transit.label],
+              ['Speed Avg', `${(12.2 + (idx % 4) * 0.4).toFixed(1)} kn`],
+              ['Remaining NM', `${(1850 + (idx % 6) * 420).toLocaleString('en-US')} nm`],
+              ['Fuel Grade', 'VLSFO 0.5%'],
+            ],
+            events: [
+              ['Arrival Waypoint', tDate || 'TBD', tState === 'done' ? 'ACT' : 'EST', '11:00 UTC'],
+              ['Clearance / Transit', addDays(tDate, 1) || 'TBD', tState === 'done' ? 'ACT' : 'EST', transit.detail],
+            ],
+            footerLeft: 'AIS Signal: Active (12m ago)',
+            footerRight: 'Weather routing: Optimal',
+          },
+        });
+      }
+
+      // 5. Destination port 1
+      const d1Date = v.etaDate;
+      const d1State = v.progress >= 100 ? 'done' : v.progress >= 80 ? (hasDelay ? 'delay' : 'active') : 'pending';
+      nodes.push({
+        nodeType: 'destination',
+        short: 'D1',
+        label: dest1.port.split(',')[0],
+        sub: shortDate(d1Date),
+        badge: hasDelay && d1State !== 'done' ? 'Queue 36h' : 'Disch',
+        state: d1State,
+        tooltip: {
+          title: `Discharge Port 1: ${dest1.port}`,
+          subtitle: `${dest1.terminal} • Agent: ${dest1.agent}`,
+          pill: 'DESTINATION',
+          meta: [
+            ['Receiving Terminal', dest1.terminal],
+            ['Discharge Rate', `${(7500 + (idx % 4) * 1200).toLocaleString('en-US')} MT/day`],
+            ['Port Queue', hasDelay ? '4 vessels ahead (~36h)' : 'Berth on arrival'],
+            ['Receiver', 'EuroAgri Trading SA'],
+          ],
+          events: [
+            ['ETA Roads', d1Date || 'TBD', d1State === 'done' ? 'ACT' : (hasDelay ? 'WARN' : 'EST'), '06:00 LT'],
+            ['ETB Berth', addDays(d1Date, hasDelay ? 2 : 1) || 'TBD', d1State === 'done' ? 'ACT' : 'EST', '14:00 LT'],
+            ['Commenced Disch.', addDays(d1Date, hasDelay ? 2 : 1) || 'TBD', d1State === 'done' ? 'ACT' : 'EST', '2 cranes'],
+            ['ETC / Completed', addDays(d1Date, 5) || 'TBD', d1State === 'done' ? 'ACT' : 'EST', 'Empty holds'],
+          ],
+          footerLeft: `Demurrage exposure: ${hasDelay ? '$28,500 (est)' : '$0'}`,
+          footerRight: d1State === 'done' ? 'Laytime settled' : 'Forecast',
+        },
+      });
+
+      // 6. Optional Destination port 2
+      if (hasSecondDest) {
+        const d2Date = addDays(d1Date, 6);
+        const d2State = v.progress >= 100 ? 'done' : 'pending';
+        nodes.push({
+          nodeType: 'destination',
+          short: 'D2',
+          label: dest2.port.split(',')[0],
+          sub: shortDate(d2Date),
+          badge: 'Disch 2',
+          state: d2State,
+          tooltip: {
+            title: `Discharge Port 2: ${dest2.port}`,
+            subtitle: `${dest2.terminal} • Agent: ${dest2.agent}`,
+            pill: 'DESTINATION 2',
+            meta: [
+              ['Terminal', dest2.terminal],
+              ['Remaining Cargo', `${Math.round(totalQty(v) * 0.35).toLocaleString('en-US')} MT`],
+              ['Customs Status', 'Pre-cleared'],
+              ['Final Turnaround', addDays(d2Date, 3) || 'TBD'],
+            ],
+            events: [
+              ['ETA', d2Date || 'TBD', d2State === 'done' ? 'ACT' : 'EST', '08:00 LT'],
+              ['Completed Disch.', addDays(d2Date, 3) || 'TBD', d2State === 'done' ? 'ACT' : 'EST', 'Voyage closeout'],
+            ],
+            footerLeft: 'Final destination',
+            footerRight: 'SOF pending',
+          },
+        });
+      }
+
+      return {
+        nodes,
+        vesselTooltip: {
+          title: `Vessel Position — ${v.vesselName}`,
+          subtitle: `IMO ${9412000 + v.id} • Flag: Panama • DWT ${(58000 + (idx % 6) * 4500).toLocaleString('en-US')}`,
+          pill: v.status.toUpperCase(),
+          meta: [
+            ['Voyage Progress', `${v.progress}%`],
+            ['Current Speed', v.status === 'In Transit' ? `${(12.4 + (idx % 3) * 0.5).toFixed(1)} kn` : '0.0 kn (At Port)'],
+            ['Heading / Sea', v.status === 'In Transit' ? '054° • Beaufort 4' : 'Moored / Anchored'],
+            ['Next Waypoint', v.destination],
+          ],
+          events: [
+            ['Last AIS Update', '2026-05-12 09:42 UTC', 'ACT', 'Satellite AIS'],
+            ['Next ETA', v.etaDate || 'TBD', hasDelay ? 'WARN' : 'EST', v.destination],
+          ],
+          footerLeft: `Total cargo onboard: ${formatNumber(totalQty(v))}`,
+          footerRight: `Screening: Cleared`,
+        },
+      };
+    }
+
+    const LOAD_DATES = [
+      // Late April 2026
+      '2026-04-22', '2026-04-25', '2026-04-27', '2026-04-29',
+      // 01-10 May 2026
+      '2026-05-01', '2026-05-03', '2026-05-04', '2026-05-06', '2026-05-07', '2026-05-09',
+      // 11-20 May 2026
+      '2026-05-11', '2026-05-12', '2026-05-14', '2026-05-15', '2026-05-17', '2026-05-18', '2026-05-20',
+      // 21-31 May 2026
+      '2026-05-21', '2026-05-22', '2026-05-24', '2026-05-26', '2026-05-27', '2026-05-29', '2026-05-30',
+      // 01-10 Jun 2026
+      '2026-06-02', '2026-06-04', '2026-06-05', '2026-06-08', '2026-06-10',
+      // 11-20 Jun 2026
+      '2026-06-12', '2026-06-14', '2026-06-16', '2026-06-19',
+      // 21-30 Jun 2026
+      '2026-06-22', '2026-06-25', '2026-06-28',
+      // 01-10 Jul 2026
+      '2026-07-02', '2026-07-06', '2026-07-09',
+      // No load slot defined
+      null, null, null,
+    ];
+
+    const VOYAGES = LOAD_DATES.map((loadDate, idx) => {
+      const id = 1001 + idx;
+      const isTbn = !loadDate || idx % 9 === 2;
+      const vesselName = isTbn ? 'TBN' : VESSEL_POOL[idx % VESSEL_POOL.length];
+      const orig = ORIGINS[idx % ORIGINS.length];
+      const dest = DESTINATIONS[idx % DESTINATIONS.length];
+
+      let status, progress;
+      if (!loadDate) {
+        status = 'Planned'; progress = 0;
+      } else if (loadDate < '2026-05-01') {
+        status = 'Completed'; progress = 100;
+      } else if (loadDate <= '2026-05-12') {
+        status = idx % 3 === 0 ? 'Completed' : 'In Transit';
+        progress = status === 'Completed' ? 100 : 58 + (idx % 4) * 9;
+      } else if (loadDate <= '2026-05-20') {
+        status = idx % 2 === 0 ? 'Loading' : 'In Transit';
+        progress = status === 'Loading' ? 24 + (idx % 3) * 7 : 52 + (idx % 3) * 8;
+      } else {
+        status = 'Planned';
+        progress = idx % 3 === 0 ? 10 : 0;
+      }
+
+      const mainComm = COMMODITIES[idx % COMMODITIES.length];
+      const secondComm = COMMODITIES[(idx + 2) % COMMODITIES.length];
+      const cargoes = idx % 2 === 0
+        ? [{ name: mainComm, qty: 28000 + (idx % 7) * 5500 }, { name: secondComm, qty: 12000 + (idx % 4) * 3500 }]
+        : [{ name: mainComm, qty: 40000 + (idx % 6) * 4500 }];
+
+      const v = {
+        id,
+        vesselName,
+        nominationNumber: `NOM-2026-${String(101 + idx * 3)}`,
+        loadDate,
+        etaDate: addDays(loadDate, 20 + (idx % 9)),
+        origin: orig.port,
+        destination: dest.port,
+        progress,
+        cargoes,
+        status,
+        remarks: isTbn ? 'Vessel Pending' : REMARKS[idx % REMARKS.length],
+        comment: COMMENTS[idx % COMMENTS.length],
+      };
+      v.lifecycle = buildLifecycle(v, idx);
+      return v;
+    });
+
+    // ---------- STATE ----------
+    const state = {
+      search: '',
+      groupingType: 'THREE_DIVISION', // THREE_DIVISION (10-day) | TWO_DIVISION (15-day)
+      slotSortDirection: 'asc',       // asc | desc
+      columnSort: { key: null, dir: 'asc' }, // optional within-slot sort
+      collapsedSlots: new Set(),
+      filters: {
+        dateFrom: '',
+        dateTo: '',
+        nomination: '',
+        commodity: '',
+        status: '',
+      },
+    };
+
+    // ---------- HELPERS ----------
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function getLoadSlot(loadDate, groupingType) {
+      if (!loadDate) {
+        return { id: 'NO_LOAD_SLOT', label: 'No load slot defined', sortKey: '9999-99-99' };
+      }
+      const [y, m, d] = loadDate.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      const monthLabel = MONTHS[m - 1];
+
+      let start, end;
+      if (groupingType === 'THREE_DIVISION') {
+        if (d <= 10) { start = 1; end = 10; }
+        else if (d <= 20) { start = 11; end = 20; }
+        else { start = 21; end = lastDay; }
+      } else {
+        if (d <= 15) { start = 1; end = 15; }
+        else { start = 16; end = lastDay; }
+      }
+
+      const pad = (n) => String(n).padStart(2, '0');
+      return {
+        id: `${y}-${pad(m)}-${pad(start)}`,
+        label: `${pad(start)}–${pad(end)} ${monthLabel} ${y}`,
+        sortKey: `${y}-${pad(m)}-${pad(start)}`,
+      };
+    }
+
+    function totalQty(voyage) {
+      return voyage.cargoes.reduce((sum, c) => sum + c.qty, 0);
+    }
+
+    function formatNumber(n) {
+      return n.toLocaleString('en-US') + ' MT';
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ---------- FILTER / GROUP / SORT ----------
+    function getFilteredAndGrouped() {
+      const q = state.search.trim().toLowerCase();
+      const f = state.filters;
+
+      const filtered = VOYAGES.filter((v) => {
+        if (q) {
+          const hay = [
+            v.vesselName,
+            v.nominationNumber,
+            v.origin,
+            v.destination,
+            v.status,
+            v.comment,
+            ...v.cargoes.map((c) => c.name),
+          ].join(' ').toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        if (f.nomination && !v.nominationNumber.toLowerCase().includes(f.nomination.trim().toLowerCase())) {
+          return false;
+        }
+        if (f.commodity && !v.cargoes.some((c) => c.name === f.commodity)) {
+          return false;
+        }
+        if (f.status && v.status !== f.status) {
+          return false;
+        }
+        if (f.dateFrom && (!v.loadDate || v.loadDate < f.dateFrom)) {
+          return false;
+        }
+        if (f.dateTo && (!v.loadDate || v.loadDate > f.dateTo)) {
+          return false;
+        }
+        return true;
+      });
+
+      const groupMap = new Map();
+      for (const v of filtered) {
+        const slot = getLoadSlot(v.loadDate, state.groupingType);
+        if (!groupMap.has(slot.id)) {
+          groupMap.set(slot.id, { ...slot, items: [] });
+        }
+        groupMap.get(slot.id).items.push(v);
+      }
+
+      const groups = Array.from(groupMap.values()).sort((a, b) => {
+        if (a.id === 'NO_LOAD_SLOT') return 1;
+        if (b.id === 'NO_LOAD_SLOT') return -1;
+        const cmp = a.sortKey.localeCompare(b.sortKey);
+        return state.slotSortDirection === 'asc' ? cmp : -cmp;
+      });
+
+      // Optional within-slot sorting when a column header is clicked
+      if (state.columnSort.key) {
+        const { key, dir } = state.columnSort;
+        const mult = dir === 'asc' ? 1 : -1;
+        for (const g of groups) {
+          g.items.sort((a, b) => {
+            if (key === 'totalQty') return (totalQty(a) - totalQty(b)) * mult;
+            const av = a[key] || '';
+            const bv = b[key] || '';
+            return String(av).localeCompare(String(bv)) * mult;
+          });
+        }
+      }
+
+      return { filteredCount: filtered.length, groups };
+    }
+
+    // ---------- RENDER ----------
+    function render() {
+      const { filteredCount, groups } = getFilteredAndGrouped();
+
+      // Count info
+      document.getElementById('countInfo').innerHTML =
+        `Showing <strong>${filteredCount}</strong> of <strong>${VOYAGES.length}</strong> voyages in <strong>${groups.length}</strong> load slots`;
+
+      // Grouping button label
+      const groupShort = state.groupingType === 'THREE_DIVISION' ? '10-Day Slot' : '15-Day Slot';
+      const dirShort = state.slotSortDirection === 'asc' ? 'Asc' : 'Desc';
+      document.getElementById('groupingBtnLabel').textContent = `${groupShort} • ${dirShort}`;
+
+      // Column sort indicators
+      document.querySelectorAll('[data-indicator]').forEach((el) => {
+        const key = el.getAttribute('data-indicator');
+        el.textContent = state.columnSort.key === key ? (state.columnSort.dir === 'asc' ? '▲' : '▼') : '';
+      });
+
+      // Active filter chips & badge
+      renderActiveFilters();
+
+      // Table body
+      const tbody = document.getElementById('tableBody');
+      if (groups.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">No voyages match current search and filter criteria.</td></tr>`;
+        return;
+      }
+
+      const html = [];
+      for (const group of groups) {
+        const isCollapsed = state.collapsedSlots.has(group.id);
+        const slotVolume = group.items.reduce((sum, v) => sum + totalQty(v), 0);
+        html.push(`
+          <tr class="slot-row ${isCollapsed ? 'collapsed' : ''}" data-slot-id="${escapeHtml(group.id)}">
+            <td colspan="6">
+              <div class="slot-header-content">
+                <span class="slot-chevron">▾</span>
+                <span>Load Slot: ${escapeHtml(group.label)}</span>
+                <span class="slot-count">${group.items.length} ${group.items.length === 1 ? 'voyage' : 'voyages'}</span>
+                <span class="slot-meta">Total volume: ${formatNumber(slotVolume)}</span>
+              </div>
+            </td>
+          </tr>
+        `);
+
+        if (!isCollapsed) {
+          for (const v of group.items) {
+            const statusClass = 'status-' + v.status.replace(/\s+/g, '');
+            const cargoHtml = v.cargoes
+              .map(
+                (c) => `<div class="cargo-item"><span>${escapeHtml(c.name)}</span><span class="cargo-qty">${formatNumber(c.qty)}</span></div>`
+              )
+              .join('');
+
+            const knotsHtml = v.lifecycle.nodes
+              .map(
+                (node, nIdx) => `
+                  <div class="lc-knot state-${node.state} kind-${node.nodeType}" data-tt-voyage="${v.id}" data-tt-node="${nIdx}">
+                    <div class="lc-knot-dot">${escapeHtml(node.short)}</div>
+                    <div class="lc-knot-label">${escapeHtml(node.label)}</div>
+                    <div class="lc-knot-sub">${escapeHtml(node.sub)}</div>
+                    <span class="lc-knot-badge">${escapeHtml(node.badge)}</span>
+                  </div>
+                `
+              )
+              .join('');
+
+            const vesselPos = Math.max(8, Math.min(92, v.progress));
+            const vesselMarkerHtml = v.progress > 0
+              ? `<div class="lc-vessel-marker" style="left:${vesselPos}%" data-tt-voyage="${v.id}" data-tt-vessel="1">🚢 ${v.progress}%</div>`
+              : '';
+
+            html.push(`
+              <tr class="data-row" data-voyage-id="${v.id}">
+                <td>
+                  <div class="vessel-name ${v.vesselName === 'TBN' ? 'vessel-tbn' : ''}">
+                    <span>🚢</span>
+                    <span>${escapeHtml(v.vesselName)}</span>
+                  </div>
+                  <div class="nomination-row">
+                    <span>${escapeHtml(v.nominationNumber)}</span>
+                    <span>•</span>
+                    <span>#${v.id}</span>
+                  </div>
+                  <span class="remark-tag">${escapeHtml(v.remarks)}</span>
+                </td>
+                <td>
+                  <div class="lifecycle-track">
+                    <div class="lc-rail">
+                      <div class="lc-rail-fill" style="width:${v.progress}%"></div>
+                    </div>
+                    ${vesselMarkerHtml}
+                    ${knotsHtml}
+                  </div>
+                </td>
+                <td>${cargoHtml}</td>
+                <td><span class="status-pill ${statusClass}">${escapeHtml(v.status)}</span></td>
+                <td><div class="comment-text" title="${escapeHtml(v.comment)}">${escapeHtml(v.comment)}</div></td>
+                <td style="text-align:center; color:var(--text-muted);">⋯</td>
+              </tr>
+            `);
+          }
+        }
+      }
+      tbody.innerHTML = html.join('');
+    }
+
+    function renderActiveFilters() {
+      const entries = [];
+      if (state.filters.dateFrom || state.filters.dateTo) {
+        entries.push({
+          key: 'date',
+          label: `Load Slot: ${state.filters.dateFrom || '…'} → ${state.filters.dateTo || '…'}`,
+        });
+      }
+      if (state.filters.nomination) {
+        entries.push({ key: 'nomination', label: `Nomination: ${state.filters.nomination}` });
+      }
+      if (state.filters.commodity) {
+        entries.push({ key: 'commodity', label: `Commodity: ${state.filters.commodity}` });
+      }
+      if (state.filters.status) {
+        entries.push({ key: 'status', label: `Status: ${state.filters.status}` });
+      }
+
+      const bar = document.getElementById('activeFiltersBar');
+      const badge = document.getElementById('filterCountBadge');
+      const dot = document.getElementById('railFilterDot');
+
+      if (entries.length === 0) {
+        bar.classList.remove('visible');
+        bar.innerHTML = '';
+        badge.style.display = 'none';
+        dot.classList.remove('visible');
+        return;
+      }
+
+      badge.textContent = entries.length;
+      badge.style.display = 'inline-block';
+      dot.classList.add('visible');
+      bar.classList.add('visible');
+      bar.innerHTML =
+        `<span style="color:var(--text-muted); font-weight:600;">Active filters:</span>` +
+        entries
+          .map(
+            (e) => `<span class="filter-chip">${escapeHtml(e.label)} <button type="button" data-remove-filter="${e.key}">&times;</button></span>`
+          )
+          .join('') +
+        `<button type="button" class="btn btn-ghost" style="height:24px; padding:0 6px;" id="clearChipsBtn">Clear all</button>`;
+    }
+
+    // ---------- EVENTS ----------
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+
+    searchInput.addEventListener('input', (e) => {
+      state.search = e.target.value;
+      clearSearchBtn.classList.toggle('visible', state.search.length > 0);
+      render();
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      state.search = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.remove('visible');
+      render();
+    });
+
+    // Grouping & sorting popover
+    const groupingBtn = document.getElementById('groupingBtn');
+    const groupingPopover = document.getElementById('groupingPopover');
+
+    groupingBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      groupingPopover.classList.toggle('open');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!groupingPopover.contains(e.target) && e.target !== groupingBtn) {
+        groupingPopover.classList.remove('open');
+      }
+    });
+
+    document.getElementById('groupingTypeControl').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-value]');
+      if (!btn) return;
+      state.groupingType = btn.dataset.value;
+      state.collapsedSlots.clear();
+      document.querySelectorAll('#groupingTypeControl button').forEach((b) => b.classList.toggle('active', b === btn));
+      render();
+    });
+
+    document.getElementById('slotSortControl').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-value]');
+      if (!btn) return;
+      state.slotSortDirection = btn.dataset.value;
+      document.querySelectorAll('#slotSortControl button').forEach((b) => b.classList.toggle('active', b === btn));
+      render();
+    });
+
+    // Column sorting (within each load slot)
+    document.querySelectorAll('thead th.sortable').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.sort;
+        if (state.columnSort.key === key) {
+          state.columnSort.dir = state.columnSort.dir === 'asc' ? 'desc' : 'asc';
+        } else {
+          state.columnSort = { key, dir: 'asc' };
+        }
+        render();
+      });
+    });
+
+    // Table interactions: collapse slot or open voyage details
+    document.getElementById('tableBody').addEventListener('click', (e) => {
+      const slotRow = e.target.closest('tr.slot-row');
+      if (slotRow) {
+        const id = slotRow.dataset.slotId;
+        if (state.collapsedSlots.has(id)) state.collapsedSlots.delete(id);
+        else state.collapsedSlots.add(id);
+        render();
+        return;
+      }
+
+      const dataRow = e.target.closest('tr.data-row');
+      if (dataRow) {
+        const voyage = VOYAGES.find((v) => v.id === Number(dataRow.dataset.voyageId));
+        if (voyage) openDetailsDrawer(voyage);
+      }
+    });
+
+    // Drawers
+    const filtersDrawer = document.getElementById('filtersDrawer');
+    const detailsDrawer = document.getElementById('detailsDrawer');
+    const railFilterBtn = document.getElementById('railFilterBtn');
+
+    function syncFilterInputsFromState() {
+      document.getElementById('filterDateFrom').value = state.filters.dateFrom;
+      document.getElementById('filterDateTo').value = state.filters.dateTo;
+      document.getElementById('filterNomination').value = state.filters.nomination;
+      document.getElementById('filterCommodity').value = state.filters.commodity;
+      document.getElementById('filterStatus').value = state.filters.status;
+    }
+
+    function toggleFiltersDrawer(force) {
+      const open = force !== undefined ? force : !filtersDrawer.classList.contains('open');
+      detailsDrawer.classList.remove('open');
+      filtersDrawer.classList.toggle('open', open);
+      railFilterBtn.classList.toggle('active', open);
+      if (open) syncFilterInputsFromState();
+    }
+
+    function openDetailsDrawer(v) {
+      filtersDrawer.classList.remove('open');
+      railFilterBtn.classList.remove('active');
+      document.getElementById('detailsTitle').textContent = `${v.vesselName} (${v.nominationNumber})`;
+      document.getElementById('detailsBody').innerHTML = `
+        <dl class="detail-kv">
+          <dt>Voyage ID</dt><dd>#${v.id}</dd>
+          <dt>Status</dt><dd>${escapeHtml(v.status)}</dd>
+          <dt>Load Date</dt><dd>${v.loadDate || 'Not defined'}</dd>
+          <dt>ETA</dt><dd>${v.etaDate || 'Not defined'}</dd>
+          <dt>Origin</dt><dd>${escapeHtml(v.origin)}</dd>
+          <dt>Destination</dt><dd>${escapeHtml(v.destination)}</dd>
+          <dt>Charter Type</dt><dd>${escapeHtml(v.remarks)}</dd>
+          <dt>Cargoes</dt><dd>${v.cargoes.map((c) => `${escapeHtml(c.name)} (${formatNumber(c.qty)})`).join('<br/>')}</dd>
+          <dt>Comment</dt><dd>${escapeHtml(v.comment)}</dd>
+        </dl>
+      `;
+      detailsDrawer.classList.add('open');
+    }
+
+    document.getElementById('openFiltersBtn').addEventListener('click', () => toggleFiltersDrawer(true));
+    railFilterBtn.addEventListener('click', () => toggleFiltersDrawer());
+    document.getElementById('closeFiltersBtn').addEventListener('click', () => toggleFiltersDrawer(false));
+    document.getElementById('closeDetailsBtn').addEventListener('click', () => detailsDrawer.classList.remove('open'));
+    document.getElementById('closeDetailsFooterBtn').addEventListener('click', () => detailsDrawer.classList.remove('open'));
+
+    document.getElementById('applyFiltersBtn').addEventListener('click', () => {
+      state.filters = {
+        dateFrom: document.getElementById('filterDateFrom').value,
+        dateTo: document.getElementById('filterDateTo').value,
+        nomination: document.getElementById('filterNomination').value,
+        commodity: document.getElementById('filterCommodity').value,
+        status: document.getElementById('filterStatus').value,
+      };
+      toggleFiltersDrawer(false);
+      render();
+    });
+
+    document.getElementById('resetFiltersBtn').addEventListener('click', syncFilterInputsFromState);
+
+    function clearAllFilters() {
+      state.filters = { dateFrom: '', dateTo: '', nomination: '', commodity: '', status: '' };
+      syncFilterInputsFromState();
+      render();
+    }
+    document.getElementById('clearFiltersBtn').addEventListener('click', clearAllFilters);
+
+    document.getElementById('activeFiltersBar').addEventListener('click', (e) => {
+      if (e.target.id === 'clearChipsBtn') {
+        clearAllFilters();
+        return;
+      }
+      const key = e.target.dataset.removeFilter;
+      if (!key) return;
+      if (key === 'date') {
+        state.filters.dateFrom = '';
+        state.filters.dateTo = '';
+      } else {
+        state.filters[key] = '';
+      }
+      syncFilterInputsFromState();
+      render();
+    });
+
+    document.getElementById('addVoyageBtn').addEventListener('click', () => {
+      alert('Prototype action: opens Create Voyage drawer (great topic for discussing cache invalidation & optimistic UI!).');
+    });
+
+    // ---------- RICH LIFECYCLE TOOLTIP ----------
+    const lcTooltip = document.getElementById('lcTooltip');
+    let activeTooltipKey = null;
+
+    function buildTooltipHtml(tt) {
+      const metaHtml = tt.meta
+        .map(([k, val]) => `<div class="lc-tt-meta-item"><span>${escapeHtml(k)}</span><strong>${escapeHtml(val)}</strong></div>`)
+        .join('');
+
+      const rowsHtml = tt.events
+        .map(([name, date, kind, note]) => {
+          const cls = kind === 'ACT' ? 'tag-act' : kind === 'WARN' ? 'tag-warn' : 'tag-est';
+          return `
+            <tr>
+              <td><strong>${escapeHtml(name)}</strong></td>
+              <td>${escapeHtml(date)}</td>
+              <td><span class="${cls}">${escapeHtml(kind)}</span></td>
+              <td style="color:var(--text-secondary);">${escapeHtml(note)}</td>
+            </tr>
+          `;
+        })
+        .join('');
+
+      return `
+        <div class="lc-tt-header">
+          <div>
+            <div class="lc-tt-title">${escapeHtml(tt.title)}</div>
+            <div class="lc-tt-subtitle">${escapeHtml(tt.subtitle)}</div>
+          </div>
+          <span class="lc-tt-type-pill">${escapeHtml(tt.pill)}</span>
+        </div>
+        <div class="lc-tt-body">
+          <div class="lc-tt-meta">${metaHtml}</div>
+          <table class="lc-tt-events">
+            <thead>
+              <tr>
+                <th>Event</th>
+                <th>Date</th>
+                <th>Type</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+          </table>
+          <div class="lc-tt-footer">
+            <span>${escapeHtml(tt.footerLeft)}</span>
+            <strong>${escapeHtml(tt.footerRight)}</strong>
+          </div>
+        </div>
+      `;
+    }
+
+    function positionTooltip(clientX, clientY) {
+      const pad = 14;
+      const rect = lcTooltip.getBoundingClientRect();
+      let left = clientX + 16;
+      let top = clientY + 16;
+
+      if (left + rect.width > window.innerWidth - pad) {
+        left = Math.max(pad, clientX - rect.width - 16);
+      }
+      if (top + rect.height > window.innerHeight - pad) {
+        top = Math.max(pad, clientY - rect.height - 16);
+      }
+      lcTooltip.style.left = `${left}px`;
+      lcTooltip.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      activeTooltipKey = null;
+      lcTooltip.classList.remove('visible');
+    }
+
+    const tableBodyEl = document.getElementById('tableBody');
+    tableBodyEl.addEventListener('mouseover', (e) => {
+      const target = e.target.closest('[data-tt-voyage]');
+      if (!target) {
+        hideTooltip();
+        return;
+      }
+      const voyageId = Number(target.dataset.ttVoyage);
+      const isVessel = target.dataset.ttVessel === '1';
+      const nodeIdx = isVessel ? 'vessel' : Number(target.dataset.ttNode);
+      const key = `${voyageId}:${nodeIdx}`;
+
+      if (key !== activeTooltipKey) {
+        const voyage = VOYAGES.find((v) => v.id === voyageId);
+        if (!voyage) return;
+        const tt = isVessel ? voyage.lifecycle.vesselTooltip : voyage.lifecycle.nodes[nodeIdx]?.tooltip;
+        if (!tt) return;
+        lcTooltip.innerHTML = buildTooltipHtml(tt);
+        lcTooltip.classList.add('visible');
+        activeTooltipKey = key;
+      }
+      positionTooltip(e.clientX, e.clientY);
+    });
+
+    tableBodyEl.addEventListener('mousemove', (e) => {
+      if (activeTooltipKey) positionTooltip(e.clientX, e.clientY);
+    });
+
+    tableBodyEl.addEventListener('mouseleave', hideTooltip);
+    document.querySelector('.table-wrapper').addEventListener('scroll', hideTooltip);
+
+    // Initial render
+    render();
+  </script>
+</body>
+</html>
